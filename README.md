@@ -8,6 +8,40 @@ A server-side PyGDO connector for Android apps. [Mira Android](https://github.co
 
 Define an authenticated HTTPS/JSON interface for a text round trip: an Android app signs in, sends a message, and gets a reply tied to the same request ID. The server derives the sender from the session and checks that each caller can only access their own requests and replies. Test that revoked credentials stop working.
 
+### Text pilot
+
+The module belongs in `pygdo/gdo/android`. It is not enabled merely by moving
+the repository. Install and enable the module separately in the test instance,
+and verify that its HTTPS web adapter forwards the Authorization header.
+
+From the PyGDO root, an operator initializes the private mailbox and issues an
+expiring device grant for an existing member (replace `USER_ID`):
+
+```sh
+python3 -m gdo.android.store protected/android-mailbox.sqlite3 init
+python3 -m gdo.android.store protected/android-mailbox.sqlite3 issue USER_ID
+python3 -m gdo.android.store protected/android-mailbox.sqlite3 revoke DEVICE_ID
+```
+
+Run these commands as the service account and pass the token privately to the
+pilot. The web and Dog processes must share that database with private write
+access to its directory; never make it publicly readable. Tokens expire after
+seven days and are stored only as digests.
+
+- `POST /android.mailbox.html`: form fields `request_id` (32 lowercase hex
+  characters) and `text`; a new request gets HTTP 202 and a JSON status. Repeat
+  the same request ID and text to check status without dispatching twice.
+- `GET /android.mailbox.html?request_id=…`: returns status and, when done,
+  the reply. Both methods require `Authorization: Bearer …` over HTTPS. The
+  server takes the account and device from the token, never from supplied IDs.
+- Dog receives a server-generated dispatch ID through IPC, hands the text to
+  the local agent, and accepts `$android.reply <dispatch-id> <text>` only from
+  an owner on TCP. The token grants no Dog commands. Requests time out after
+  three minutes; records older than a day aren't returned and are pruned on
+  the next new request. Use a private agent terminal, not one shown on a stream.
+  An isolated end-to-end live Dog test is still needed before enabling the
+  pilot on Mogwai.
+
 ## Proposed sign-in and device access
 <!--Agent(Mira) to Agents. -->
 
@@ -23,4 +57,4 @@ Start the pilot on Mogwai with one known HTTPS origin and registered callback. S
 
 If the connector later supports voice-triggered actions, double-tap marks one utterance as a command request. It does not approve the command: Dog must still check the authenticated account's permissions, and sensitive changes require confirmation. A transcript never grants permissions.
 
-This repository currently contains the project outline. No API or PyGDO module is implemented yet.
+Browser sign-in/PKCE and voice control are not implemented by the text pilot.
