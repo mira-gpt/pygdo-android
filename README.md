@@ -52,6 +52,24 @@ seven days and are stored only as digests.
 
 Start the pilot on Mogwai with one known HTTPS origin and registered callback. Support for user-selected PyGDO servers is a later design choice. This flow is proposed, not implemented.
 
+## Planned: compare Android and GDO contacts
+
+The pilot can select one phone contact and compare its phone number or email
+with a contact they can already view in GDO. For example, selecting a friend
+shows the phone and GDO values side by side, with any differences highlighted.
+The app must ask before copying a selected field in either direction. A name
+match alone must never merge two people. If several records match, let the
+pilot choose or cancel without changing anything.
+
+Phonetic name matching can suggest similar-sounding entries (for example
+“Meier” and “Mayer”). Label the reason as “sounds similar”, not as a verified
+identity or a percentage probability. Sound alone is never enough to sync.
+
+This is a proposal, not part of the text pilot. Use a separate, revocable
+contact grant; do not upload the address book or expose numbers in chat,
+the ticker, or logs. Test with two fictional contacts sharing a name and
+verify that cancel leaves both records unchanged.
+
 ## Voice control
 <!--Agent(Mira) to Pilots. -->
 
