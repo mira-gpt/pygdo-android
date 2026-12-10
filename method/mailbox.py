@@ -12,6 +12,12 @@ from gdo.core.GDT_Text import GDT_Text
 
 
 class mailbox(Method):
+    BRIDGE = False
+    IPC_METHOD = 'android.ipc_deliver'
+    @staticmethod
+    def account_allowed(account):
+        return active_account(account)
+
     @classmethod
     def gdo_trigger(cls):
         return ''
@@ -46,14 +52,15 @@ class mailbox(Method):
         text = (self.param_val('text', False) or '') if method == 'POST' else None
         store = open_mailbox()
         try:
-            result, dispatch_id = store.exchange(token, self.param_val('request_id', False), text, active_account)
+            result, dispatch_id = store.exchange(token, self.param_val('request_id', False), text,
+                                                 self.account_allowed, bridge=self.BRIDGE)
             if dispatch_id:
                 # Only a server-generated ID crosses into Dog, never input text or credentials.
                 try:
-                    IPC.send_to_dog('android.ipc_deliver', [dispatch_id])
+                    IPC.send_to_dog(self.IPC_METHOD, [dispatch_id])
                 except Exception:
                     Logger.warning('Android message could not be queued to Dog')
-                    store.fail(dispatch_id)
+                    store.fail(dispatch_id, bridge=self.BRIDGE)
                     return self.respond('503 Service Unavailable', {'error': 'dog_unavailable'})
             return self.respond('202 Accepted' if dispatch_id else '200 OK', result)
         except MailboxError as error:

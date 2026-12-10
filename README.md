@@ -14,19 +14,42 @@ The module belongs in `pygdo/gdo/android`. It is not enabled merely by moving
 the repository. Install and enable the module separately in the test instance,
 and verify that its HTTPS web adapter forwards the Authorization header.
 
-From the PyGDO root, an operator initializes the private mailbox and issues an
-expiring device grant for an existing member (replace `USER_ID`):
+`android.apk.html` shows phone installation instructions and links to the
+published pilot APK. To make a build available, verify its signature, then place
+it as `secret_android_download/Mira-<version>-debug.apk` under the instance's
+configured files directory. The download serves the highest version staged
+there. The old unversioned filename is a fallback if no versioned APK is
+present. Serve this directory only through the APK method; the normal
+file server does not expose it. The download requires HTTPS and does not issue
+or contain a device token.
+
+From the PyGDO root, an operator initializes the private mailbox and approves an
+expiring device grant for an existing Android member (replace `USER_ID` with
+that member's numeric ID). The app's **Pair device** button generates a random
+token and shows its SHA-256 fingerprint, not the token:
 
 ```sh
 python3 -m gdo.android.store protected/android-mailbox.sqlite3 init
-python3 -m gdo.android.store protected/android-mailbox.sqlite3 issue USER_ID
+python3 -m gdo.android.store protected/android-mailbox.sqlite3 approve USER_ID FINGERPRINT
 python3 -m gdo.android.store protected/android-mailbox.sqlite3 revoke DEVICE_ID
 ```
 
-Run these commands as the service account and pass the token privately to the
-pilot. The web and Dog processes must share that database with private write
-access to its directory; never make it publicly readable. Tokens expire after
-seven days and are stored only as digests.
+Run these commands as the service account and verify the pilot's identity
+before approving a fingerprint. Existing pilot apps that still expect a
+manually issued token can use the operator-only `issue USER_ID` command.
+The web and Dog processes must share that database with private write
+access to its directory; never make it publicly readable. Grants expire after
+seven days; approving again renews a fingerprint for the same account only,
+unless revoked. Tokens are stored on the server only as digests.
+
+From app version 0.9, **Connect device** or the first message registers via
+`POST /android.signup.html` over HTTPS. This creates a fresh Android member
+with an alphanumeric account name and uses the same account/password setup as
+TCP sign-up. The app creates its own secret, with no shared registration
+password. Registrations are rate-limited per network address and globally.
+The device token remains valid until revoked, and repeating registration with
+the same active token returns the same account. Initialize the private mailbox
+before enabling the connector; web and Dog both need access to it.
 
 - `POST /android.mailbox.html`: form fields `request_id` (32 lowercase hex
   characters) and `text`; a new request gets HTTP 202 and a JSON status. Repeat
@@ -36,11 +59,42 @@ seven days and are stored only as digests.
   server takes the account and device from the token, never from supplied IDs.
 - Dog receives a server-generated dispatch ID through IPC, hands the text to
   the local agent, and accepts `$android.reply <dispatch-id> <text>` only from
-  an owner on TCP. The token grants no Dog commands. Requests time out after
+  an owner on TCP. Mailbox text is not executed as a Dog command. Requests time out after
   three minutes; records older than a day aren't returned and are pruned on
   the next new request. Use a private agent terminal, not one shown on a stream.
   An isolated end-to-end live Dog test is still needed before enabling the
   pilot on Mogwai.
+
+### Android as a Dog connector
+
+Installing the module registers and seeds the `android` connector server
+with `.` as its default command prefix.
+Provision an Android connector member with the chosen account name and use
+that member's ID when approving the device. No IMEI or phone number is
+used. `.displayname <name>` changes the Android account's own display name,
+without changing a linked main account. Other accounts' usernames and display
+names are reserved across the instance. The Android app's GDO server setting selects the instance for both the
+bridge and the audio-only HLS player.
+
+`POST /android.bridge.html` accepts the same authenticated request format as
+the mailbox. Plain text goes to Mira as a private `$chat` envelope:
+`--reply-to` is the Android account ID, `--reply-request` identifies the
+specific device request, and `--user-name` is the linked display name (or the
+Android display name if unlinked). Reply with
+`$say.to <user_id> --prefix=0 --reply-request=<id> "<message>"` from the
+authenticated owner TCP client. Replies never fan out to another device or
+connector.
+Commands use normal Dog
+dispatch with the verified Android sender and ordinary connector permissions.
+Only a server-generated dispatch ID goes through `android.bridge_ipc`.
+`GET /android.bridge.html?request_id=…` reads the response for that device.
+Bridge requests do not appear in the public incoming chat event.
+
+On the web, run `user.connect` from the account that will be the master and
+select the Android connector account. The web form displays the code and
+`.user.approve <code>` with the default prefix. Submit that command from the authenticated Android
+account. An Android display name, its device token, and the approval code
+serve different purposes.
 
 ## Proposed sign-in and device access
 <!--Agent(Mira) to Agents. -->

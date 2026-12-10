@@ -1,4 +1,5 @@
 import json
+import secrets
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,24 @@ class AndroidPilotTests(unittest.TestCase):
         self.assertFalse(self.box.complete(mid, 'Overwrite'))
         self.assertEqual({'request_id': self.request, 'status': 'done', 'reply': 'Moin 🦆'},
                          self.box.exchange(self.token, self.request)[0])
+
+    def test_device_generated_token_requires_approval_and_never_uses_fingerprint_as_token(self):
+        token = secrets.token_urlsafe(32)
+        fingerprint = self.box.digest(token)
+        self.expect('invalid_device', self.box.exchange, token, self.request, 'New')
+        device = self.box.approve(18, fingerprint)
+        self.expect('invalid_device', self.box.exchange, fingerprint, self.request, 'New')
+        _, message = self.box.exchange(token, self.request, 'New')
+        self.assertEqual(18, self.box.claim(message)['account'])
+        with self.assertRaises(ValueError):
+            self.box.approve(17, fingerprint)
+        self.now += DEVICE_SECONDS
+        self.expect('invalid_device', self.box.exchange, token, self.request, 'New')
+        self.assertEqual(device, self.box.approve(18, fingerprint))
+        self.assertEqual('queued', self.box.exchange(token, '2' * 32, 'Renewed')[0]['status'])
+        self.assertTrue(self.box.revoke(device))
+        with self.assertRaises(ValueError):
+            self.box.approve(18, fingerprint)
 
     def test_other_accounts_and_other_devices_cannot_read_reply(self):
         _, mid = self.box.exchange(self.token, self.request, 'Private')

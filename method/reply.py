@@ -22,6 +22,8 @@ class reply(Method):
                 or not self._env_server or self._env_server.gdo_val('serv_connector') != 'tcp'):
             return self.empty()
         mid = self.param_val('id')
-        if REQUEST_ID.fullmatch(mid or '') and mailbox().complete(mid, self.param_val('text')):
-            return self.empty('Android reply saved.')
+        if REQUEST_ID.fullmatch(mid or ''):
+            store, text = mailbox(), self.param_val('text')
+            if store.complete(mid, text) or store.complete(mid, text, bridge=True):
+                return self.empty('Android reply saved.')
         return self.empty('Android reply not saved: unknown, expired, or already completed request.')
