@@ -45,15 +45,19 @@ class mailbox(Method):
         method = Application.get_request_method()
         if method not in ('GET', 'POST'):
             return self.respond('405 Method Not Allowed', {'error': 'method_not_allowed'})
-        auth = env.get('HTTP_AUTHORIZATION') or (env.get('headers') or {}).get('authorization', '')
+        headers = env.get('headers') or {}
+        auth = env.get('HTTP_AUTHORIZATION') or headers.get('authorization', '')
         token = auth[7:] if auth[:7].lower() == 'bearer ' else None
         if not token:
             return self.respond('401 Unauthorized', {'error': 'invalid_device'})
         text = (self.param_val('text', False) or '') if method == 'POST' else None
+        # A client-supplied marker used only by the pandroid puzzle, never for auth.
+        teapot = self.BRIDGE and method == 'POST' and ('HTTP_X_HTTP_TEAPOT_TEMP_C' in env or
+                  any(key.lower() == 'x-http-teapot-temp-c' for key in headers))
         store = open_mailbox()
         try:
             result, dispatch_id = store.exchange(token, self.param_val('request_id', False), text,
-                                                 self.account_allowed, bridge=self.BRIDGE)
+                                                 self.account_allowed, bridge=self.BRIDGE, teapot=teapot)
             if dispatch_id:
                 # Only a server-generated ID crosses into Dog, never input text or credentials.
                 try:

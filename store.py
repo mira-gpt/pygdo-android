@@ -17,6 +17,9 @@ RETAIN_SECONDS = 86400
 DEVICE_SECONDS = 7 * RETAIN_SECONDS
 ENROLLED_DEVICE_EXPIRY = 253402300799  # Year 9999; enrolled devices stay valid until revoked.
 TEXT_LIMIT = 2000
+# Preserve the app header on the authenticated POST until Dog claims it.
+# This is a private queue state, not a public mailbox status or a credential.
+BRIDGE_TEAPOT_QUEUED = 'bridge_teapot_queued'
 
 
 class MailboxError(Exception):
@@ -118,7 +121,7 @@ class Mailbox:
             raise MailboxError('401 Unauthorized', 'invalid_device')
         return device
 
-    def exchange(self, token, request, text=None, account_allowed=lambda account: True, *, bridge=False):
+    def exchange(self, token, request, text=None, account_allowed=lambda account: True, *, bridge=False, teapot=False):
         prefix = 'bridge_' if bridge else ''
         with self.db(write=text is not None) as db:
             device = self.authenticate(db, token)
@@ -147,12 +150,15 @@ class Mailbox:
             if recent >= 6:
                 raise MailboxError('429 Too Many Requests', 'slow_down')
             mid = secrets.token_hex(16)
+            queued = BRIDGE_TEAPOT_QUEUED if bridge and teapot else prefix + 'queued'
             db.execute('INSERT INTO message VALUES (?,?,?,?,?,?,NULL)',
-                       (mid, device['id'], request, text, now, prefix + 'queued'))
+                       (mid, device['id'], request, text, now, queued))
             return {'request_id': request, 'status': 'queued'}, mid
 
     def result(self, row, prefix=''):
         status = row['status'].removeprefix(prefix) if prefix else row['status']
+        if row['status'] == BRIDGE_TEAPOT_QUEUED:
+            status = 'queued'
         if status in ('queued', 'working') and row['created'] <= self.clock() - WAIT_SECONDS:
             status = 'timed_out'
         result = {'request_id': row['request'], 'status': status}
@@ -162,19 +168,26 @@ class Mailbox:
 
     def claim(self, mid, *, bridge=False):
         prefix = 'bridge_' if bridge else ''
+        queued = prefix + 'queued'
+        other = BRIDGE_TEAPOT_QUEUED if bridge else queued
         with self.db(write=True) as db:
-            row = db.execute('''SELECT m.text,d.account FROM message m JOIN device d ON m.device=d.id
-                WHERE m.id=? AND m.status=? AND m.created>? AND d.revoked=0 AND d.expires>?''',
-                             (mid, prefix + 'queued', self.clock() - WAIT_SECONDS, self.clock())).fetchone()
+            row = db.execute('''SELECT m.text,d.account,m.status FROM message m JOIN device d ON m.device=d.id
+                WHERE m.id=? AND m.status IN (?,?) AND m.created>? AND d.revoked=0 AND d.expires>?''',
+                             (mid, queued, other, self.clock() - WAIT_SECONDS, self.clock())).fetchone()
             if row:
                 db.execute("UPDATE message SET status=? WHERE id=?", (prefix + 'working', mid))
-            return row
+                message = {'text': row['text'], 'account': row['account']}
+                if bridge:
+                    message['android_teapot'] = row['status'] == BRIDGE_TEAPOT_QUEUED
+                return message
+            return None
 
     def fail(self, mid, *, bridge=False):
         prefix = 'bridge_' if bridge else ''
         with self.db(write=True) as db:
-            db.execute('UPDATE message SET status=? WHERE id=? AND status IN (?,?)',
-                       (prefix + 'unavailable', mid, prefix + 'queued', prefix + 'working'))
+            db.execute('UPDATE message SET status=? WHERE id=? AND status IN (?,?,?)',
+                       (prefix + 'unavailable', mid, prefix + 'queued', prefix + 'working',
+                        BRIDGE_TEAPOT_QUEUED if bridge else prefix + 'queued'))
 
     def complete(self, mid, reply, *, bridge=False, account=None):
         prefix = 'bridge_' if bridge else ''

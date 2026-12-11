@@ -53,6 +53,7 @@ class bridge_ipc(Method):
             if text.startswith(server.get_trigger()) or AndroidMessage.is_trigger_query(text):
                 message = AndroidMessage(text, Mode.render_txt)
                 message.android_dispatch_id = dispatch_id
+                message.android_teapot = row['android_teapot']
                 message.env_user(user, True).env_server(server).origin_authentication(True)
                 await asyncio.create_task(message.execute())
                 store.complete(dispatch_id, 'Dog did not return a response.', bridge=True)

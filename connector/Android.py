@@ -4,6 +4,8 @@ from gdo.core.Connector import Connector
 
 
 class AndroidMessage(Message):
+    android_teapot = False
+
     def gdo_publish_incoming(self):
         return False
 
