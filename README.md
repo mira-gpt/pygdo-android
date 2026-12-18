@@ -51,6 +51,13 @@ The device token remains valid until revoked, and repeating registration with
 the same active token returns the same account. Initialize the private mailbox
 before enabling the connector; web and Dog both need access to it.
 
+From 0.14, **Settings** supports two HTTPS signup modes. Bearer enrollment
+may propose an unused random name via X-Android-Name (android + 24 hex digits).
+HTTP Basic with UTF-8 credentials signs in to the Android connector or creates
+a new member for an unused custom name. The password must be 8–72 bytes.
+Success returns the username and a fresh device token for subsequent Bearer
+requests. Web account linking is separate. Never log Authorization headers.
+
 - `POST /android.mailbox.html`: form fields `request_id` (32 lowercase hex
   characters) and `text`; a new request gets HTTP 202 and a JSON status. Repeat
   the same request ID and text to check status without dispatching twice.
