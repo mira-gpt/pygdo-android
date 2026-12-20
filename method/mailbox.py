@@ -50,25 +50,27 @@ class mailbox(Method):
         token = auth[7:] if auth[:7].lower() == 'bearer ' else None
         if not token:
             return self.respond('401 Unauthorized', {'error': 'invalid_device'})
-        text = (self.param_val('text', False) or '') if method == 'POST' else None
-        # A client-supplied marker used only by the pandroid puzzle, never for auth.
-        teapot = self.BRIDGE and method == 'POST' and ('HTTP_X_HTTP_TEAPOT_TEMP_C' in env or
-                  any(key.lower() == 'x-http-teapot-temp-c' for key in headers))
-        store = open_mailbox()
         try:
-            result, dispatch_id = store.exchange(token, self.param_val('request_id', False), text,
-                                                 self.account_allowed, bridge=self.BRIDGE, teapot=teapot)
-            if dispatch_id:
-                # Only a server-generated ID crosses into Dog, never input text or credentials.
-                try:
-                    IPC.send_to_dog(self.IPC_METHOD, [dispatch_id])
-                except Exception:
-                    Logger.warning('Android message could not be queued to Dog')
-                    store.fail(dispatch_id, bridge=self.BRIDGE)
-                    return self.respond('503 Service Unavailable', {'error': 'dog_unavailable'})
-            return self.respond('202 Accepted' if dispatch_id else '200 OK', result)
+            return self.handle_device(open_mailbox(), token, method, env, headers)
         except MailboxError as error:
             return self.respond(error.status, {'error': error.code})
         except sqlite3.Error:
             Logger.warning('Android mailbox is unavailable')
             return self.respond('503 Service Unavailable', {'error': 'mailbox_unavailable'})
+
+    def handle_device(self, store, token, method, env, headers):
+        text = (self.param_val('text', False) or '') if method == 'POST' else None
+        # A client-supplied marker used only by the pandroid puzzle, never for auth.
+        teapot = self.BRIDGE and method == 'POST' and ('HTTP_X_HTTP_TEAPOT_TEMP_C' in env or
+                  any(key.lower() == 'x-http-teapot-temp-c' for key in headers))
+        result, dispatch_id = store.exchange(token, self.param_val('request_id', False), text,
+                                             self.account_allowed, bridge=self.BRIDGE, teapot=teapot)
+        if dispatch_id:
+            # Only a server-generated ID crosses into Dog, never input text or credentials.
+            try:
+                IPC.send_to_dog(self.IPC_METHOD, [dispatch_id])
+            except Exception:
+                Logger.warning('Android message could not be queued to Dog')
+                store.fail(dispatch_id, bridge=self.BRIDGE)
+                return self.respond('503 Service Unavailable', {'error': 'dog_unavailable'})
+        return self.respond('202 Accepted' if dispatch_id else '200 OK', result)
